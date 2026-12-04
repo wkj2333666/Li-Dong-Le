@@ -66,6 +66,14 @@ docker compose up -d --build
 
 `setup` 从当前 Android 实例读取本人的登录态，并动态发现任务ID、班级作业ID和乐动力用户ID。该命令只读取数据和生成私有配置，不提交运动记录，也不会默认启用定时任务。
 
+登录失效（日志中出现 `business_rejected` 或 `FAIL_BIZ_SSOTOKEN_INVALID`）时，先在浏览器控制台里重新登录乐动力，再执行：
+
+```sh
+./ldl relogin
+```
+
+该命令只从当前 Android 实例重新读取本人的登录态并验证，旧凭据会先备份；不改动作业配置和定时设置，也不提交运动记录。
+
 ## 手动与定时
 
 ```sh

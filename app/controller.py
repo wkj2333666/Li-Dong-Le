@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import random
+import shutil
 import struct
 import subprocess
 import sys
@@ -63,7 +64,7 @@ def compatibility():
     return {'status': 'compatibility_enabled', 'network_compat_waits_for_app': True}
 
 
-def setup(enable_schedule=False):
+def read_app_session():
     device.wait_boot()
     device.adb('root')
     device.connect()
@@ -74,9 +75,38 @@ def setup(enable_schedule=False):
     credentials = ldl_auth.clean_credentials({
         'access_token': values.get('alisports_accesstoken'),
         'sso_token': values.get('alisports_ssotoken')})
+    return values, credentials
+
+
+def save_session(credentials):
     mtop_session.save_private(ldl_auth.ACCOUNT_FILE, {
         'schema_version': 1, 'source': 'own_android_session',
         'credentials': credentials, 'student_query_succeeded_at': None})
+
+
+def relogin():
+    """Re-import the session after logging in to the app again; config and schedule stay unchanged."""
+    values, credentials = read_app_session()
+    if values.get('IS_LOGIN') != 'true' or values.get('ACCESSTOKEN_EXPIRED') == 'true':
+        raise RuntimeError('app_not_logged_in')
+    path = mtop_session.STATE_DIR / ldl_auth.ACCOUNT_FILE
+    if path.exists():
+        old = ldl_auth.read_account()['credentials']
+        if old == credentials:
+            return {'status': 'unchanged', 'note': 'app session equals saved session'}
+        backup = path.with_name(f"{path.name}.bak-{datetime.now().strftime('%Y%m%dT%H%M%S')}")
+        shutil.copy2(path, backup)
+        backup.chmod(0o600)
+    save_session(credentials)
+    ldl_auth.verify()
+    requirements = ldl_homework.read_requirements()
+    return {'status': 'relogin_valid', 'completed': requirements['completed'],
+            'required': requirements['total_required']}
+
+
+def setup(enable_schedule=False):
+    values, credentials = read_app_session()
+    save_session(credentials)
     ldl_auth.verify()
     requirements = ldl_homework.read_requirements()
     ldl_runtime.prepare()
@@ -242,7 +272,7 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=('serve', 'install-apks', 'compatibility', 'open-app',
-        'setup', 'status', 'run', 'check', 'plan', 'schedule-on', 'schedule-off'))
+        'setup', 'relogin', 'status', 'run', 'check', 'plan', 'schedule-on', 'schedule-off'))
     parser.add_argument('--enable-schedule', action='store_true')
     parser.add_argument('--now', action='store_true')
     args = parser.parse_args()
@@ -283,6 +313,8 @@ def main():
                 else:
                     raise RuntimeError('network_compat_not_ready')
             print('{"status":"app_opened"}')
+        elif args.command == 'relogin':
+            print(json.dumps(relogin()))
         elif args.command == 'setup':
             print(json.dumps(setup(args.enable_schedule)))
         elif args.command.startswith('schedule-'):
